@@ -16,6 +16,8 @@ from pathlib import Path
 import pandas as pd
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 
 # ---------------------------------------------------------------------------
 # Project root = folder containing api_server.py (your VibeMap root)
@@ -31,6 +33,13 @@ app = Flask(__name__)
 DEFAULT_ORIGINS = "http://localhost:5173,http://localhost:3000"
 cors_origins = os.environ.get("CORS_ORIGINS", DEFAULT_ORIGINS).split(",")
 CORS(app, origins=[o.strip() for o in cors_origins])
+
+limiter = Limiter(
+    get_remote_address,
+    app=app,
+    default_limits=[],
+    storage_uri="memory://",
+)
 
 MAX_COUNT = 100
 MAX_SEARCH_LIMIT = 50
@@ -51,6 +60,11 @@ def set_security_headers(response):
 @app.errorhandler(Exception)
 def handle_exception(_e):
     return jsonify({"success": False, "error": "Internal server error"}), 500
+
+
+@app.errorhandler(429)
+def handle_rate_limit(_e):
+    return jsonify({"success": False, "error": "Rate limit exceeded. Please slow down."}), 429
 
 
 def _clamp(value: int, lo: int, hi: int) -> int:
@@ -174,6 +188,7 @@ def get_tempos():
 
 
 @app.route("/api/recommendations/mood")
+@limiter.limit("60 per minute")
 def recommend_by_mood():
     mood = request.args.get("mood")
     count = _clamp(request.args.get("count", 10, type=int), 1, MAX_COUNT)
@@ -196,6 +211,7 @@ def recommend_by_mood():
 
 
 @app.route("/api/recommendations/tempo")
+@limiter.limit("60 per minute")
 def recommend_by_tempo():
     tempo = request.args.get("tempo")
     count = _clamp(request.args.get("count", 10, type=int), 1, MAX_COUNT)
@@ -218,6 +234,7 @@ def recommend_by_tempo():
 
 
 @app.route("/api/recommendations/combined")
+@limiter.limit("60 per minute")
 def recommend_combined():
     mood = request.args.get("mood")
     tempo = request.args.get("tempo")
@@ -240,6 +257,7 @@ def recommend_combined():
 
 
 @app.route("/api/recommendations/similar")
+@limiter.limit("60 per minute")
 def recommend_similar():
     song_id = request.args.get("song_id")
     method = request.args.get("method", "knn")
@@ -264,6 +282,7 @@ def recommend_similar():
 
 
 @app.route("/api/songs/search")
+@limiter.limit("30 per minute")
 def search_songs():
     query = request.args.get("query", "")
     limit = _clamp(request.args.get("limit", 20, type=int), 1, MAX_SEARCH_LIMIT)
